@@ -1,23 +1,22 @@
-import type { Pt } from '../types'
-// El mapa de demostración abarca 100 unidades = 800 m (8 m por unidad).
-export const M_PER_UNIT = 8
-export function areaHa(poly: Pt[]) {
+import type { GeoPt } from '../types'
+const EARTH_R = 6378137
+// Shoelace area on an equirectangular projection local to the polygon's own latitude — accurate
+// enough for field-sized parcels (a few km across) without pulling in a geodesy library.
+export function areaHa(poly: GeoPt[]) {
   if (poly.length < 3) return 0
+  const lat0 = (poly.reduce((a, p) => a + p.lat, 0) / poly.length) * Math.PI / 180
+  const toXY = (p: GeoPt) => ({ x: (p.lon * Math.PI / 180) * EARTH_R * Math.cos(lat0), y: (p.lat * Math.PI / 180) * EARTH_R })
+  const pts = poly.map(toXY)
   let s = 0
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i], b = poly[(i + 1) % poly.length]
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length]
     s += a.x * b.y - b.x * a.y
   }
-  return (Math.abs(s) / 2) * M_PER_UNIT * M_PER_UNIT / 10000
+  return Math.abs(s) / 2 / 10000
 }
-export function ptToCoord(c: { lat: number; lon: number }, p: Pt) {
-  const lat = c.lat + ((50 - p.y) * M_PER_UNIT) / 111320
-  const lon = c.lon + ((p.x - 50) * M_PER_UNIT) / (111320 * Math.cos((c.lat * Math.PI) / 180))
-  return { lat, lon }
-}
-export function centroid(poly: Pt[]): Pt {
-  if (!poly.length) return { x: 50, y: 50 }
-  return { x: poly.reduce((a, p) => a + p.x, 0) / poly.length, y: poly.reduce((a, p) => a + p.y, 0) / poly.length }
+export function centroid(poly: GeoPt[], fallback: GeoPt): GeoPt {
+  if (!poly.length) return fallback
+  return { lat: poly.reduce((a, p) => a + p.lat, 0) / poly.length, lon: poly.reduce((a, p) => a + p.lon, 0) / poly.length }
 }
 export const fmtCoord = (lat: number, lon: number) =>
   `${Math.abs(lat).toFixed(5)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(5)}° ${lon >= 0 ? 'E' : 'O'}`

@@ -3,7 +3,7 @@ import { CloudRain, Droplets, Wind, Thermometer, MapPin, LocateFixed, Search, Pe
 import { useApp } from '../state'
 import { Btn, Card, BackBar, DemoTag, Empty, ErrorBox, Field, Help, Loading, NumInput, Pick, Select, Stat, Tag, TextInput, Title, LineChart } from '../components/ui'
 import { SatMap } from '../components/SatMap'
-import { areaHa, centroid, fmtCoord, parseCoords, ptToCoord } from '../lib/geo'
+import { areaHa, centroid, fmtCoord, parseCoords } from '../lib/geo'
 import { getIndicators, getWeather, missingFields } from '../services'
 import { DEMO_PARCEL, CROPS } from '../services/demoData'
 import { getRealSnapshot } from '../services/backend'
@@ -44,7 +44,7 @@ function Summary({ edit }: { edit: () => void }) {
   return (
     <div className="space-y-4 rise">
       <div className="-mx-4 -mt-4 relative">
-        <SatMap center={p.center} polygon={p.polygon} className="h-64 rounded-b-[32px]" label={p.demo ? 'MAPA DE DEMOSTRACIÓN' : 'MAPA DE DEMOSTRACIÓN · sin servicio'} />
+        <SatMap center={p.center} polygon={p.polygon} className="h-64 rounded-b-[32px]" />
         <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-graphite/80 to-transparent rounded-b-[32px] text-warm">
           <h1 className="text-2xl font-extrabold leading-tight">{p.name}</h1>
           <p className="text-[15px] font-semibold flex items-center gap-1"><MapPin size={16} />{loc || 'Ubicación sin completar'}</p>
@@ -55,7 +55,7 @@ function Summary({ edit }: { edit: () => void }) {
         <Stat icon={<Sprout size={16} />} label="Cultivo" value={p.crop || 'Sin definir'} />
         <Stat icon={<Layers size={16} />} label="Superficie" value={p.areaHa || '—'} unit="ha" />
       </div>
-      <Card className="bg-forest text-warm border-forest">
+      <Card className="!bg-forest text-warm border-forest">
         <p className="text-sm font-extrabold tracking-wide text-warning flex items-center gap-1.5"><Sparkles size={16} />LO QUE DEBES SABER HOY</p>
         {w.loading || !w.data ? <p className="mt-2">Consultando…</p> : <p className="text-[17px] font-semibold mt-1.5 leading-snug">{weatherRecommendation(real.data?.airTempAvg ?? w.data.temp, real.data?.relativeHumidityAvg ?? w.data.humidity, w.data.rainProb)}</p>}
       </Card>
@@ -80,7 +80,7 @@ function Summary({ edit }: { edit: () => void }) {
       <section>
         <Title>Características del terreno</Title>
         <Card className="divide-y divide-sand/70">
-          {[['Terreno', p.terrain], ['Suelo', p.soil], ['Agua', p.water], ['Riego', p.irrigation], ['Etapa', p.stage], ['Siembra', p.sowingDate ? fmtDate(p.sowingDate) : ''], ['Altitud', p.altitude ? p.altitude + ' m' : ''], ['Coordenadas', fmtCoord(ptToCoord(p.center, centroid(p.polygon)).lat, ptToCoord(p.center, centroid(p.polygon)).lon)]].map(([k, v]) => (
+          {[['Terreno', p.terrain], ['Suelo', p.soil], ['Agua', p.water], ['Riego', p.irrigation], ['Etapa', p.stage], ['Siembra', p.sowingDate ? fmtDate(p.sowingDate) : ''], ['Altitud', p.altitude ? p.altitude + ' m' : ''], ['Coordenadas', fmtCoord(centroid(p.polygon, p.center).lat, centroid(p.polygon, p.center).lon)]].map(([k, v]) => (
             <div key={k} className="flex justify-between py-2.5 gap-3"><span className="text-graphite/70 font-semibold">{k}</span><span className="font-extrabold text-right">{v || <span className="text-warning-700 text-[#9a7210]">Sin definir</span>}</span></div>
           ))}
         </Card>
@@ -115,7 +115,7 @@ function Wizard({ initial, onExit }: { initial: Parcel; onExit: () => void }) {
   const [errs, setErrs] = useState<Record<string, string>>({})
   const up = (k: keyof Parcel, v: unknown) => setD((o) => ({ ...o, [k]: v }))
   const setPoly = (polygon: typeof d.polygon) => setD((o) => ({ ...o, polygon, areaHa: polygon.length > 2 ? areaHa(polygon).toFixed(2) : o.areaHa }))
-  const c = ptToCoord(d.center, centroid(d.polygon))
+  const c = centroid(d.polygon, d.center)
   const locate = () => {
     if (!navigator.geolocation) return setMsg({ t: 'Tu dispositivo no permite ubicación. Escribe las coordenadas manualmente.' })
     setMsg({ t: 'Pidiendo permiso de ubicación…', ok: true })
@@ -160,7 +160,6 @@ function Wizard({ initial, onExit }: { initial: Parcel; onExit: () => void }) {
           <Card className="grid grid-cols-2 gap-3">
             <div><p className="text-sm font-bold text-graphite/60">Superficie calculada</p><p className="text-2xl font-extrabold text-forest">{d.polygon.length > 2 ? areaHa(d.polygon).toFixed(2) : '—'} <span className="text-sm">ha</span></p></div>
             <div><p className="text-sm font-bold text-graphite/60">Coordenadas</p><p className="text-[14px] font-extrabold text-forest">{fmtCoord(c.lat, c.lon)}</p></div>
-            <p className="col-span-2 text-[13px] font-semibold text-graphite/65">En este mapa de demostración 100 unidades equivalen a 800 m. Con un servicio cartográfico real la medición se hará sobre el terreno.</p>
           </Card>
           <Title sub="Opcionales: complétalos si los conoces">Dónde está</Title>
           <div className="grid grid-cols-2 gap-x-3">

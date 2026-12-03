@@ -46,7 +46,7 @@ function Pulso() {
       <Title sub="Explora tu campo con datos ambientales y satelitales.">Pulso agrícola</Title>
       {!parcel && <Card className="bg-warning/20 border-warning/50 text-[15px] font-bold">Aún no registras tu parcela: se muestra el área de demostración.</Card>}
       <div>
-        <SatMap center={p.center} polygon={p.polygon} layer={map} ndvi={lastN} className="h-60 rounded-3xl" label={map === 'ndvi' ? 'NDVI · DEMOSTRACIÓN' : 'IMAGEN DE DEMOSTRACIÓN'} />
+        <SatMap center={p.center} polygon={p.polygon} layer={map} ndvi={lastN} className="h-60 rounded-3xl" label={map === 'ndvi' ? 'NDVI · ilustrativo' : undefined} />
         <div className="mt-2 flex gap-2">
           <Chips value={map} onChange={(v) => setMap(v as 'ndvi' | 'vision')} options={[{ v: 'ndvi', label: 'Capa NDVI' }, { v: 'vision', label: 'Imagen satelital' }]} /></div>
         {map === 'ndvi' && <div className="mt-2"><NdviLegend /></div>}
@@ -72,7 +72,7 @@ function Pulso() {
         <Card><Bars fmt={(n) => n + ' %'} items={[{ label: 'Con vegetación · hace 1 año', value: Math.max(10, vegPct - 12), color: '#A3A872' }, { label: 'Con vegetación · ahora', value: vegPct }, { label: 'Suelo descubierto · ahora', value: 100 - vegPct, color: '#C4B58A' }]} highlight={1} />
           <div className="mt-3"><DemoTag /></div></Card>
       </section>
-      <Card className="bg-ivory border-sand">
+      <Card className="!bg-ivory border-sand">
         <p className="font-extrabold text-forest flex items-center gap-1.5 mb-2"><ShieldCheck size={18} />Cómo leer estos datos</p>
         <ul className="text-[15px] font-semibold space-y-1.5 list-disc pl-5">
           <li><b>Histórico:</b> lo que ya pasó (clima de años anteriores).</li><li><b>Observación satelital:</b> lo que ve el satélite.</li>
@@ -116,6 +116,18 @@ function Via() {
     send('Analizar mi parcela')
   }
   const mic = () => {
+    // Android's WebView grants the microphone permission but never implements the Web Speech
+    // API's recognition backend, so webkitSpeechRecognition silently fails there. MainActivity
+    // bridges a native Android SpeechRecognizer as window.AgroViaSpeech; the Web Speech API
+    // below stays as the fallback for browser dev/testing (`npm run dev`).
+    const native = (window as unknown as { AgroViaSpeech?: { start: () => void } }).AgroViaSpeech
+    if (native) {
+      setListening(true); setNote('Escuchando… habla ahora.')
+      ;(window as unknown as Record<string, unknown>).agroViaSpeechResult = (t: string) => { setText(t); setNote(''); setListening(false) }
+      ;(window as unknown as Record<string, unknown>).agroViaSpeechError = () => { setNote('No se pudo usar el micrófono. Revisa el permiso o escribe tu pregunta.'); setListening(false) }
+      native.start()
+      return
+    }
     const SR = (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any }) // eslint-disable-line
     const R = SR.SpeechRecognition || SR.webkitSpeechRecognition
     if (!R) return setNote('Tu navegador no permite dictado por voz. Escribe tu pregunta.')

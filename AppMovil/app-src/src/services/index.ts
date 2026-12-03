@@ -92,12 +92,12 @@ export function buildAnalysis(p: Parcel, ind: Indicator[]): Analysis {
 // arma buildAnalysis(), y no autoriza parcelas que el usuario registró él mismo (no hay todavía
 // un endpoint para crear una parcela real — ver INTEGRACION.md §5). Si el Backend falla o está
 // dormido (Render free tier), se usa la respuesta local simulada como respaldo, no como engaño.
-async function askViaReal(q: string): Promise<string | null> {
+async function askViaReal(q: string): Promise<{ answer: string; intent: string } | null> {
   try {
     const data = await backendFetch(`/plots/${DEMO_PLOT_ID}/via/ask`, {
       method: 'POST', body: JSON.stringify({ question: q }),
     })
-    return data.answer as string
+    return { answer: data.answer as string, intent: data.intent as string }
   } catch {
     return null
   }
@@ -112,8 +112,11 @@ export async function askVia(q: string, ctx: Ctx, ind: Indicator[]): Promise<{ t
   // usuario registró por su cuenta no tiene equivalente ahí; usarla mezclaría datos reales de
   // Guadalupe Victoria con una parcela que no es esa.
   if (!/analiz/.test(t) && (!p || p.demo)) {
+    // The Backend only recognizes a fixed intent list; an 'unknown' intent means it couldn't
+    // ground the question in real data, so it falls through to the Spanish presets below
+    // instead of surfacing the Backend's generic English "no supported intent" boilerplate.
     const real = await askViaReal(q)
-    if (real) return { text: real }
+    if (real && real.intent !== 'unknown') return { text: real.answer }
   }
   await wait(900 + Math.random() * 600)
   if (/analiz/.test(t)) {

@@ -9,6 +9,14 @@ import { useAsync } from '../lib/useAsync'
 import { addDays, businessResult, fmtDate, mxn, num, saleResult, type SaleOption } from '../lib/calc'
 import type { Business } from '../types'
 
+// Buyers only have a fictional bearing/distance from a reference point (services/demoData.ts),
+// never real coordinates — this converts that into a real lat/lon so they can sit on a real map.
+function destPoint(c: { lat: number; lon: number }, bearingDeg: number, km: number) {
+  const R = 6371, br = (bearingDeg * Math.PI) / 180, lat1 = (c.lat * Math.PI) / 180, lon1 = (c.lon * Math.PI) / 180
+  const lat2 = Math.asin(Math.sin(lat1) * Math.cos(km / R) + Math.cos(lat1) * Math.sin(km / R) * Math.cos(br))
+  const lon2 = lon1 + Math.atan2(Math.sin(br) * Math.sin(km / R) * Math.cos(lat1), Math.cos(km / R) - Math.sin(lat1) * Math.sin(lat2))
+  return { lat: (lat2 * 180) / Math.PI, lon: (lon2 * 180) / Math.PI }
+}
 const TABS = [{ v: 'precios', label: 'Precios' }, { v: 'vender', label: 'Dónde vender' }, { v: 'comparar', label: 'Comparador' }, { v: 'negocio', label: 'Mi negocio' }, { v: 'simulador', label: '¿Qué pasaría si…?' }, { v: 'plan', label: 'Mi plan' }]
 export default function Market() {
   const { sub, go } = useApp()
@@ -62,8 +70,8 @@ function Sell() {
       <Chips value={crop} onChange={setCrop} options={['Todos', 'Maíz', 'Frijol', 'Sorgo', 'Trigo'].map((v) => ({ v }))} />
       <Chips value={type} onChange={setType} options={['Todos', 'Centro de acopio', 'Cooperativa', 'Comercializador'].map((v) => ({ v }))} />
       <div className="relative rounded-3xl overflow-hidden">
-        <SatMap center={{ lat: 20.5, lon: -103.5 }} polygon={[{ x: 46, y: 46 }, { x: 54, y: 46 }, { x: 54, y: 54 }, { x: 46, y: 54 }]} className="h-56" label="MAPA DE DEMOSTRACIÓN"
-          markers={list.map((b) => { const r = Math.min(44, 8 + b.km * 0.4); return { id: b.id, name: b.name, selected: b.id === sel, x: 50 + Math.cos((b.angle * Math.PI) / 180) * r, y: 50 - Math.sin((b.angle * Math.PI) / 180) * r, onClick: () => setSel(b.id) } })} />
+        <SatMap center={{ lat: 20.5, lon: -103.5 }} polygon={[]} className="h-56"
+          markers={list.map((b) => ({ id: b.id, name: b.name, selected: b.id === sel, ...destPoint({ lat: 20.5, lon: -103.5 }, b.angle, b.km), onClick: () => setSel(b.id) }))} />
       </div>
       {list.length === 0 && <Empty icon={<Search size={28} />} title="Sin resultados" text="Prueba con otro cultivo o tipo de comprador." action={<Btn v="soft" onClick={() => { setQ(''); setCrop('Todos'); setType('Todos') }}>Quitar filtros</Btn>} />}
       {list.map((b) => (

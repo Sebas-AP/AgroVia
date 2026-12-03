@@ -41,7 +41,10 @@ export const DEMO_PARCEL: Parcel = {
   id: 'demo', demo: true, name: 'Parcela El Mirador (demostración)', areaHa: '9.6', terrain: 'Plano', soil: 'Franco',
   water: 'Limitada', irrigation: 'Temporal (lluvia)', crop: 'Maíz', sowingDate: new Date(Date.now() - 62 * 864e5).toISOString().slice(0, 10),
   stage: 'Crecimiento', center: { lat: 20.5, lon: -103.5 },
-  polygon: [{ x: 30, y: 30 }, { x: 68, y: 26 }, { x: 72, y: 62 }, { x: 34, y: 68 }],
+  polygon: [
+    { lat: 20.501437, lon: -103.501536 }, { lat: 20.501725, lon: -103.498618 },
+    { lat: 20.499138, lon: -103.498312 }, { lat: 20.498706, lon: -103.501227 },
+  ],
   country: 'México', state: 'Jalisco', municipality: 'Municipio de demostración', locality: 'Localidad de demostración', altitude: '1,450',
   events: [
     { id: 'e1', date: new Date(Date.now() - 62 * 864e5).toISOString().slice(0, 10), type: 'Siembra', note: 'Siembra de maíz (evento de demostración).' },

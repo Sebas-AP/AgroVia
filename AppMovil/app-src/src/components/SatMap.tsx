@@ -1,72 +1,109 @@
-import { useMemo, useRef, useState } from 'react'
-import type { Pt } from '../types'
+import { useEffect, useRef } from 'react'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import type { GeoPt } from '../types'
 
-function rng(seed: number) { let s = seed; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646 } }
-const FIELD = ['#5E7F55', '#7A9462', '#A3A872', '#8C8F5A', '#C4B58A', '#6B8A5C', '#4F6F4A', '#9A8F63']
 export const NDVI_STOPS = ['#a4472f', '#d49a1f', '#e6d26b', '#a9c46a', '#5f9a52', '#2d6b3d']
 export const ndviColor = (v: number) => NDVI_STOPS[Math.max(0, Math.min(5, Math.floor(v * 6.5)))]
 
+// Plain divIcons, not Leaflet's default image marker — that one breaks under bundlers unless its
+// image assets are copied by hand.
+const vertexIcon = L.divIcon({
+  className: '', iconSize: [14, 14], iconAnchor: [7, 7],
+  html: '<span style="display:block;width:14px;height:14px;border-radius:50%;background:#E6B44D;border:2px solid #FFFCF6;box-shadow:0 1px 3px rgba(0,0,0,.4)"></span>',
+})
+const markerIcon = (selected?: boolean) => L.divIcon({
+  className: '', iconSize: [18, 18], iconAnchor: [9, 9],
+  html: `<span style="display:block;width:18px;height:18px;border-radius:50%;background:${selected ? '#E6B44D' : '#174C38'};border:2px solid #FFFCF6;box-shadow:0 1px 3px rgba(0,0,0,.4)"></span>`,
+})
+
 interface Props {
-  center: { lat: number; lon: number }; polygon: Pt[]; onChange?: (p: Pt[]) => void; drawing?: boolean
-  layer?: 'vision' | 'ndvi'; ndvi?: number; className?: string; label?: string; markers?: { x: number; y: number; id: string; selected?: boolean; onClick: () => void; name: string }[]
+  center: GeoPt; polygon: GeoPt[]; onChange?: (p: GeoPt[]) => void; drawing?: boolean
+  layer?: 'vision' | 'ndvi'; ndvi?: number; className?: string; label?: string
+  markers?: { lat: number; lon: number; id: string; selected?: boolean; onClick: () => void; name: string }[]
 }
-export function SatMap({ center, polygon, onChange, drawing, layer = 'vision', ndvi = 0.6, className = '', label = 'MAPA DE DEMOSTRACIÓN', markers }: Props) {
-  const ref = useRef<SVGSVGElement>(null)
-  const [drag, setDrag] = useState<number | null>(null)
-  const seed = Math.floor(Math.abs(center.lat * 1000 + center.lon * 777)) + 7
-  const patches = useMemo(() => {
-    const r = rng(seed), out: { x: number; y: number; w: number; h: number; c: string; rot: number }[] = []
-    for (let gy = 0; gy < 5; gy++) for (let gx = 0; gx < 5; gx++) out.push({ x: gx * 20, y: gy * 20, w: 20, h: 20, c: FIELD[Math.floor(r() * FIELD.length)], rot: r() > 0.5 ? 0 : 90 })
-    return out
-  }, [seed])
-  const cells = useMemo(() => {
-    const r = rng(seed + 3), out: { x: number; y: number; v: number }[] = []
-    for (let gy = 0; gy < 20; gy++) for (let gx = 0; gx < 20; gx++) {
-      const base = ndvi + Math.sin(gx / 2.6) * 0.1 + Math.cos(gy / 3.1) * 0.08 + (r() - 0.5) * 0.14
-      out.push({ x: gx * 5, y: gy * 5, v: Math.max(0.05, Math.min(0.95, base)) })
+export function SatMap({ center, polygon, onChange, drawing, layer = 'vision', ndvi = 0.6, className = '', label, markers }: Props) {
+  const elRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<L.Map | null>(null)
+  const polygonRef = useRef<L.Polygon | null>(null)
+  const otherLayersRef = useRef<L.Layer[]>([])
+
+  useEffect(() => {
+    if (!elRef.current) return
+    const map = L.map(elRef.current, { zoomControl: false, attributionControl: true }).setView([center.lat, center.lon], 17)
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19,
+    }).addTo(map)
+    mapRef.current = map
+    const ro = new ResizeObserver(() => map.invalidateSize())
+    ro.observe(elRef.current)
+    return () => { ro.disconnect(); map.remove(); mapRef.current = null }
+  }, [])
+
+  // Only snap the view before a polygon exists (e.g. right after geolocation) — once vertices are
+  // on screen, don't fight the user's own pan/zoom on every render. With no polygon but markers
+  // scattered well beyond a close-up zoom (e.g. distant buyers), fit them all in instead.
+  const markersKey = (markers || []).map((m) => `${m.id}:${m.lat.toFixed(4)},${m.lon.toFixed(4)}`).join('|')
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || polygon.length > 0) return
+    if (markers && markers.length > 0) {
+      map.fitBounds(L.latLngBounds([[center.lat, center.lon], ...markers.map((m) => [m.lat, m.lon] as [number, number])]), { padding: [30, 30] })
+    } else {
+      map.setView([center.lat, center.lon], 17)
     }
-    return out
-  }, [seed, ndvi])
-  const pts = polygon.map((p) => `${p.x},${p.y}`).join(' ')
-  const toPt = (e: React.PointerEvent): Pt => {
-    const svg = ref.current!, m = svg.getScreenCTM()!.inverse(), p = svg.createSVGPoint()
-    p.x = e.clientX; p.y = e.clientY
-    const q = p.matrixTransform(m)
-    return { x: Math.max(1, Math.min(99, +q.x.toFixed(1))), y: Math.max(1, Math.min(99, +q.y.toFixed(1))) }
-  }
-  const editable = !!onChange
+  }, [center.lat, center.lon, polygon.length, markersKey])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    if (polygonRef.current) { map.removeLayer(polygonRef.current); polygonRef.current = null }
+    otherLayersRef.current.forEach((l) => map.removeLayer(l))
+    otherLayersRef.current = []
+
+    if (polygon.length > 1) {
+      const latlngs = polygon.map((p) => [p.lat, p.lon] as [number, number])
+      const fillColor = layer === 'ndvi' ? ndviColor(ndvi) : '#E6B44D'
+      polygonRef.current = L.polygon(latlngs, { color: '#FFFCF6', weight: 2, fillColor, fillOpacity: layer === 'ndvi' ? 0.45 : 0.22 }).addTo(map)
+    }
+    if (onChange) {
+      polygon.forEach((p, i) => {
+        const m = L.marker([p.lat, p.lon], { draggable: !drawing, icon: vertexIcon }).addTo(map)
+        m.on('drag', () => {
+          const poly = polygonRef.current
+          if (!poly) return
+          const latlngs = (poly.getLatLngs()[0] as L.LatLng[]).slice()
+          latlngs[i] = m.getLatLng()
+          poly.setLatLngs(latlngs)
+        })
+        m.on('dragend', () => {
+          const ll = m.getLatLng()
+          onChange(polygon.map((pt, k) => (k === i ? { lat: ll.lat, lon: ll.lng } : pt)))
+        })
+        otherLayersRef.current.push(m)
+      })
+    }
+    markers?.forEach((mk) => {
+      const m = L.marker([mk.lat, mk.lon], { icon: markerIcon(mk.selected) }).addTo(map)
+      m.on('click', mk.onClick)
+      otherLayersRef.current.push(m)
+    })
+  }, [polygon, layer, ndvi, drawing, onChange, markers])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !drawing || !onChange) return
+    const onClick = (e: L.LeafletMouseEvent) => onChange([...polygon, { lat: e.latlng.lat, lon: e.latlng.lng }])
+    map.on('click', onClick)
+    return () => { map.off('click', onClick) }
+  }, [drawing, onChange, polygon])
+
   return (
     <div className={`relative overflow-hidden bg-[#6B8A5C] ${className}`}>
-      <svg ref={ref} viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" className="w-full h-full block" style={{ touchAction: editable ? 'none' : 'auto' }}
-        role="img" aria-label="Mapa satelital de demostración"
-        onPointerDown={(e) => { if (drawing && onChange) onChange([...polygon, toPt(e)]) }}
-        onPointerMove={(e) => { if (drag !== null && onChange) onChange(polygon.map((p, i) => (i === drag ? toPt(e) : p))) }}
-        onPointerUp={() => setDrag(null)}>
-        <defs>
-          <pattern id="rowsA" width="2" height="2" patternUnits="userSpaceOnUse"><path d="M0 1H2" stroke="#000" strokeOpacity=".09" strokeWidth=".5" /></pattern>
-          <clipPath id="poly"><polygon points={pts} /></clipPath>
-        </defs>
-        {patches.map((p, i) => (<g key={i}><rect x={p.x} y={p.y} width={p.w} height={p.h} fill={p.c} />
-          <rect x={p.x} y={p.y} width={p.w} height={p.h} fill="url(#rowsA)" transform={p.rot ? `rotate(90 ${p.x + 10} ${p.y + 10})` : undefined} /></g>))}
-        <path d="M0 82 C25 74 45 90 70 80 S95 72 100 76" stroke="#E8D9BF" strokeWidth="1.6" fill="none" opacity=".85" />
-        <path d="M80 0 C78 25 88 40 84 62 S92 90 90 100" stroke="#6E9BA3" strokeWidth="2.2" fill="none" opacity=".8" />
-        {layer === 'ndvi' && polygon.length > 2 && (
-          <g clipPath="url(#poly)">{cells.map((c, i) => <rect key={i} x={c.x} y={c.y} width="5.05" height="5.05" fill={ndviColor(c.v)} opacity=".92" />)}</g>
-        )}
-        {polygon.length > 2 && <polygon points={pts} fill={layer === 'ndvi' ? 'none' : '#E6B44D'} fillOpacity=".22" stroke="#FFFCF6" strokeWidth="1.1" strokeLinejoin="round" />}
-        {polygon.length === 2 && <polyline points={pts} stroke="#FFFCF6" strokeWidth="1.1" fill="none" />}
-        {editable && polygon.map((p, i) => (
-          <circle key={i} cx={p.x} cy={p.y} r="3" fill="#E6B44D" stroke="#FFFCF6" strokeWidth="1" style={{ cursor: 'grab' }}
-            onPointerDown={(e) => { e.stopPropagation(); if (!drawing) { (e.target as Element).setPointerCapture(e.pointerId); setDrag(i) } }} />
-        ))}
-        {markers?.map((m) => (
-          <g key={m.id} onClick={m.onClick} style={{ cursor: 'pointer' }} role="button" aria-label={m.name}>
-            <circle cx={m.x} cy={m.y} r="6" fill={m.selected ? '#E6B44D' : '#174C38'} stroke="#FFFCF6" strokeWidth="1.2" />
-            <circle cx={m.x} cy={m.y} r="2" fill="#FFFCF6" /></g>
-        ))}
-      </svg>
-      <span className="absolute left-3 top-3 rounded-full bg-graphite/80 text-warm text-[12px] font-extrabold tracking-wide px-2.5 py-1.5">{label}</span>
-      <span className="absolute right-3 bottom-3 rounded-full bg-graphite/70 text-warm text-[12px] font-bold px-2 py-1">8 m por unidad · 800 m</span>
+      {/* isolate: Leaflet's internal panes use z-index up to 700, which otherwise escapes this
+          container (it has no stacking context of its own) and paints over the label below. */}
+      <div ref={elRef} className="relative isolate w-full h-full" />
+      {label && <span className="absolute left-3 top-3 rounded-full bg-graphite/80 text-warm text-[12px] font-extrabold tracking-wide px-2.5 py-1.5 pointer-events-none">{label}</span>}
     </div>
   )
 }

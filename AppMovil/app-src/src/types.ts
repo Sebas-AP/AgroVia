@@ -1,10 +1,10 @@
-export interface Pt { x: number; y: number }
+export interface GeoPt { lat: number; lon: number }
 export interface ParcelEvent { id: string; date: string; type: string; note: string }
 export interface Season { id: string; year: string; crop: string; yieldT: string; demo?: boolean }
 export interface Parcel {
   id: string; demo: boolean; name: string; areaHa: string; terrain: string; soil: string; water: string;
   irrigation: string; crop: string; sowingDate: string; stage: string;
-  center: { lat: number; lon: number }; polygon: Pt[];
+  center: { lat: number; lon: number }; polygon: GeoPt[];
   country: string; state: string; municipality: string; locality: string; altitude: string;
   events: ParcelEvent[]; seasons: Season[];
 }
